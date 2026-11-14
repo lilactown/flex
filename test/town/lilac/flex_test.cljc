@@ -328,7 +328,25 @@
        (f/batch
         (f/batch (A inc))
         (is (= 2 @A))))
-      (is (= 2 @A)))))
+      (is (= 2 @A))))
+  (testing "no tx state is left behind on sources"
+    (let [A (f/source 0)]
+      (f/batch (A 1) (f/batch (A inc) (f/batch (A inc))))
+      (is (= 3 @A))
+      (is (= {} (:txs (f/dump A))) "after commit")
+      (is (thrown? #?(:clj ExceptionInfo :cljs js/Error)
+                   (f/batch
+                    (f/batch (A inc))
+                    (throw (ex-info "oh no" {})))))
+      (is (= 3 @A))
+      (is (= {} (:txs (f/dump A))) "after outer rollback")
+      (f/batch
+       (is (thrown? #?(:clj ExceptionInfo :cljs js/Error)
+                    (f/batch
+                     (A inc)
+                     (throw (ex-info "oh no" {}))))))
+      (is (= 3 @A))
+      (is (= {} (:txs (f/dump A))) "after inner rollback"))))
 
 (deftest signal-error
   (let [*calls (atom [])

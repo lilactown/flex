@@ -114,7 +114,9 @@
       (when val-change?
         dependents)))
   (-rebase [_ parent-id child-id]
-    (set! txs (assoc txs parent-id (get txs child-id))))
+    (set! txs (-> txs
+                  (assoc parent-id (get txs child-id))
+                  (dissoc child-id))))
   #?(:clj clojure.lang.IDeref :cljs IDeref)
   (#?(:clj deref :cljs -deref) [this]
     (when (some? *reactive*)
