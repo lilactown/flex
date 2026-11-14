@@ -303,7 +303,32 @@
                     (f/batch (A 1))
                     (throw (ex-info "oh no" {})))))
       (is (= 0 @A))
-      (is (= [0] @*calls)))))
+      (is (= [0] @*calls))))
+  (testing "inner batch updates a source the parent didn't touch"
+    (let [A (f/source 5)
+          B (f/source 0)]
+      (f/batch
+       (B 1)
+       (f/batch (A inc)))
+      (is (= 6 @A))
+      (is (= 1 @B))))
+  (testing "inner batch reads the parent's uncommitted value"
+    (let [A (f/source 0)
+          *seen (atom [])]
+      (f/batch
+       (A 1)
+       (f/batch
+        (swap! *seen conj @A)
+        (f/batch (swap! *seen conj @A))))
+      (is (= [1 1] @*seen))))
+  (testing "inner batch updates from a grandparent's uncommitted value"
+    (let [A (f/source 0)]
+      (f/batch
+       (A 1)
+       (f/batch
+        (f/batch (A inc))
+        (is (= 2 @A))))
+      (is (= 2 @A)))))
 
 (deftest signal-error
   (let [*calls (atom [])

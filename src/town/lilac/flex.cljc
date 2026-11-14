@@ -59,6 +59,18 @@
 (def sentinel ::init)
 (def ^:dynamic *warn-nonreactive-deref* true)
 
+(defn- tx-value
+  "Returns the value of a source within transaction `tx`, looking in the tx
+  itself and then its ancestors (nearest first), falling back to the committed
+  `value`."
+  [txs tx value]
+  (loop [ids (cons (:id tx) (:ancestors tx))]
+    (if-let [[id & more] (seq ids)]
+      (if (contains? txs id)
+        (get txs id)
+        (recur more))
+      value)))
+
 (deftype SyncSource [^:volatile-mutable value
                      ^:volatile-mutable dependents
                      ^:volatile-mutable txs
@@ -81,10 +93,8 @@
     (if-let [tx-id (:id *current-tx*)]
       (do
         (when-not (contains? txs tx-id)
-          ;; initialize value with either parent tx or current val
-          (if-let [parent-id (:parent *current-tx*)]
-            (set! txs (assoc txs tx-id (get txs parent-id)))
-            (set! txs (assoc txs tx-id value))))
+          ;; initialize value with nearest ancestor tx or committed val
+          (set! txs (assoc txs tx-id (tx-value txs *current-tx* value))))
         (if (fn? x) ; TODO handle multimethods
             (set! txs (update txs tx-id x))
             (set! txs (assoc txs tx-id x)))
@@ -109,9 +119,7 @@
   (#?(:clj deref :cljs -deref) [this]
     (when (some? *reactive*)
       (set! *reactive* (conj *reactive* this)))
-    (if-let [tx-id (:id *current-tx*)]
-      (if (contains? txs tx-id) (get txs tx-id) value)
-      value))
+    (tx-value txs *current-tx* value))
   #?(:clj clojure.lang.IFn :cljs IFn)
   (#?(:clj invoke :cljs -invoke) [this x]
     (if (:id *current-tx*)
@@ -495,9 +503,13 @@
   applied."
   [f]
   (let [{:keys [id dirty parent]}
-        (binding [*current-tx* {:id (vswap! *tx-id inc)
-                                :parent (:id *current-tx*)
-                                :dirty #{}}]
+        (binding [*current-tx* (let [parent-id (:id *current-tx*)]
+                                 {:id (vswap! *tx-id inc)
+                                  :parent parent-id
+                                  :ancestors (when parent-id
+                                               (cons parent-id
+                                                     (:ancestors *current-tx*)))
+                                  :dirty #{}})]
           (try (f)
                (catch #?(:clj Throwable :cljs js/Object) e
                  (let [{:keys [id dirty]} *current-tx*]
