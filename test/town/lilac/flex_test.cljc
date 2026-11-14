@@ -283,6 +283,28 @@
        (A inc))
       (is (= [0 4] @*calls)))))
 
+(deftest nested-batch
+  (testing "writes made only in an inner batch are committed by the outer"
+    (let [*calls (atom [])
+          A (f/source 0)
+          _fx (f/effect [] (swap! *calls conj @A))]
+      (f/batch (f/batch (A 1)))
+      (is (= 1 @A))
+      (is (= [0 1] @*calls))
+      (f/batch (f/batch (f/batch (A 2))))
+      (is (= 2 @A))
+      (is (= [0 1 2] @*calls))))
+  (testing "inner-only writes are rolled back when the outer batch throws"
+    (let [*calls (atom [])
+          A (f/source 0)
+          _fx (f/effect [] (swap! *calls conj @A))]
+      (is (thrown? #?(:clj ExceptionInfo :cljs js/Error)
+                   (f/batch
+                    (f/batch (A 1))
+                    (throw (ex-info "oh no" {})))))
+      (is (= 0 @A))
+      (is (= [0] @*calls)))))
+
 (deftest signal-error
   (let [*calls (atom [])
         *errors (atom 0)

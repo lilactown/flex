@@ -494,21 +494,25 @@
   If an error occurs at any time during `body`, none of the changes will be
   applied."
   [f]
-  (binding [*current-tx* {:id (vswap! *tx-id inc)
-                          :parent (:id *current-tx*)
-                          :dirty #{}}]
-    (try (f)
-         (catch #?(:clj Throwable :cljs js/Object) e
-           (let [{:keys [id dirty]} *current-tx*]
-             (doseq [src dirty]
-               (-discard src id)))
-           ;; TODO does this fuck with the stacktrace?
-           (throw e)))
-    (let [{:keys [id dirty parent]} *current-tx*]
-      (if parent
-        (doseq [src dirty] (-rebase src parent id))
-        (sync! (mapcat #(-commit % id) dirty))))
-    (:id *current-tx*)))
+  (let [{:keys [id dirty parent]}
+        (binding [*current-tx* {:id (vswap! *tx-id inc)
+                                :parent (:id *current-tx*)
+                                :dirty #{}}]
+          (try (f)
+               (catch #?(:clj Throwable :cljs js/Object) e
+                 (let [{:keys [id dirty]} *current-tx*]
+                   (doseq [src dirty]
+                     (-discard src id)))
+                 ;; TODO does this fuck with the stacktrace?
+                 (throw e)))
+          *current-tx*)]
+    (if parent
+      (do (doseq [src dirty] (-rebase src parent id))
+          ;; we're now back in the parent's binding frame. mark the child's
+          ;; sources dirty in the parent so that it commits or discards them
+          (set! *current-tx* (update *current-tx* :dirty into dirty)))
+      (sync! (mapcat #(-commit % id) dirty)))
+    id))
 
 (defmacro batch
   "Batches all updates to sources together so that any dependent signals/effects
