@@ -9,11 +9,7 @@
                           resetter
                           s]
   #?@(:clj
-      (Object
-       (finalize
-        [_]
-        (and fx (flex/dispose! fx)))
-       clojure.lang.IAtom
+      (clojure.lang.IAtom
        (swap [_ f] (swapper f))
        (swap [_ f a] (swapper #(f % a)))
        (swap [_ f a b] (swapper #(f % a b)))
