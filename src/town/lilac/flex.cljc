@@ -285,7 +285,7 @@
           (doseq [dep *reactive*]
             (-connect dep this))
           (catch #?(:clj Throwable :cljs js/Object) e
-            (set! (.-error e) e)))))
+            (set! (.-error this) e)))))
     (if (some? error)
       (throw error)
       cache))
