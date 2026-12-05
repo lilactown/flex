@@ -229,30 +229,37 @@
       (set! *cleanup* (conj *cleanup* this)))
     (binding [*reactive* #{}
               *cleanup* #{}]
-      (try
-        (case arity
-          0 (set! (.-prev this) (f))
-          1 (set! (.-prev this) (f (if (= sentinel prev) nil prev)))
-          :multi (set! (.-prev this)
-                       (if (= sentinel prev)
-                         (f)
-                         (f prev))))
-        (doseq [dep (set/difference dependencies *reactive*)]
+      (let [err (try
+                  (case arity
+                    0 (set! (.-prev this) (f))
+                    1 (set! (.-prev this) (f (if (= sentinel prev) nil prev)))
+                    :multi (set! (.-prev this)
+                                 (if (= sentinel prev)
+                                   (f)
+                                   (f prev))))
+                  ;; child effects
+                  (doseq [dep (set/difference cleanup *cleanup*)]
+                    (-dispose dep))
+                  (set! (.-cleanup this) *cleanup*)
+                  nil
+                  (catch #?(:clj Throwable :cljs js/Object) e
+                    e))
+            ;; on error, keep listening to the previous deps as well as any
+            ;; read before throwing, so a change to either re-runs the effect
+            deps (if (some? err)
+                   (set/union dependencies *reactive*)
+                   *reactive*)]
+        (doseq [dep (set/difference dependencies deps)]
           (-disconnect dep this))
-        (doseq [dep (set/difference *reactive* dependencies)]
+        (doseq [dep (set/difference deps dependencies)]
           (-connect dep this))
-        (set! (.-dependencies this) *reactive*)
-
-        ;; child effects
-        (doseq [dep (set/difference cleanup *cleanup*)]
-          (-dispose dep))
-        (set! (.-cleanup this) *cleanup*)
-        (catch #?(:clj Throwable :cljs js/Object) e
+        (set! (.-dependencies this) deps)
+        (if (seq deps)
+          (set! (.-order this) (inc (apply max (map #(-get-order %) deps))))
+          (set! (.-order this) 0))
+        (when (some? err)
           (doseq [on-error on-error-fns]
-            (on-error e))))
-      (if (seq *reactive*)
-        (set! order (inc (apply max (map #(-get-order %) dependencies))))
-        (set! order 0))
+            (on-error err))))
       this)))
 
 (deftype SyncSignal [^:volatile-mutable cache

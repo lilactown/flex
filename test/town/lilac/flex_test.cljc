@@ -419,6 +419,39 @@
     (A 1)
     (is (= [:error 1] @*calls) "S recomputes when its deps change")))
 
+(deftest effect-error
+  (testing "an effect that throws on its first run re-runs when deps change"
+    (let [A (f/source 0)
+          *calls (atom [])
+          _fx (f/effect []
+                        (let [a @A]
+                          (swap! *calls conj a)
+                          (when (zero? a) (throw (ex-info "boom" {})))))]
+      (is (= [0] @*calls))
+      (A 1)
+      (is (= [0 1] @*calls))
+      (A 2)
+      (is (= [0 1 2] @*calls))))
+  (testing "deps read before a later run throws are tracked"
+    (let [A (f/source 0)
+          B (f/source 0)
+          *calls (atom [])
+          *errors (atom 0)
+          _fx (-> (f/effect []
+                            (when (= 1 @A)
+                              (let [b @B]
+                                (swap! *calls conj b)
+                                (when (zero? b) (throw (ex-info "boom" {}))))))
+                  (f/on-error (fn [_] (swap! *errors inc))))]
+      (A 1)
+      (is (= [0] @*calls))
+      (is (= 1 @*errors))
+      (B 1)
+      (is (= [0 1] @*calls) "re-runs when B changes")
+      (A 0)
+      (B 2)
+      (is (= [0 1] @*calls) "stops tracking B after a successful run"))))
+
 (deftest signal-error-cleared
   (testing "a disposed signal doesn't keep its last error"
     (let [A (f/source 1)
