@@ -408,6 +408,17 @@
     (is (thrown-with-msg? #?(:clj ExceptionInfo :cljs js/Error) #"boom"
           (binding [f/*reactive* #{}] @s)))))
 
+(deftest signal-error-first-touch-recovers
+  (let [A (f/source 0)
+        S (f/signal (if (zero? @A) (throw (ex-info "boom" {})) @A))
+        T (f/signal (try @S (catch #?(:clj Exception :cljs js/Error) _ :error)))
+        *calls (atom [])
+        _fx (f/effect [] (swap! *calls conj @T))]
+    (is (= [:error] @*calls))
+    (is (f/connected? T))
+    (A 1)
+    (is (= [:error 1] @*calls) "S recomputes when its deps change")))
+
 (deftest signal-error-cleared
   (testing "a disposed signal doesn't keep its last error"
     (let [A (f/source 1)

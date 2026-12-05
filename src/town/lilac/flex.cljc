@@ -288,15 +288,21 @@
         (set! (.-error this) nil)
         (try
           (set! (.-cache this) (f))
-          (set! (.-dependencies this) *reactive*)
-          (if (seq *reactive*)
-            (set! (.-order this)
-                  (inc (apply max (map #(-get-order %) *reactive*))))
-            (set! (.-order this) 0))
-          (doseq [dep *reactive*]
-            (-connect dep this))
           (catch #?(:clj Throwable :cljs js/Object) e
-            (set! (.-error this) e)))))
+            (set! (.-error this) e)))
+        ;; track whatever was read even if `f` threw, so that the signal is
+        ;; recomputed (and can recover) when those dependencies change.
+        ;; a failed first computation leaves the cache empty, so this can run
+        ;; again while still connected to dependencies from the last attempt
+        (doseq [dep (set/difference dependencies *reactive*)]
+          (-disconnect dep this))
+        (set! (.-dependencies this) *reactive*)
+        (if (seq *reactive*)
+          (set! (.-order this)
+                (inc (apply max (map #(-get-order %) *reactive*))))
+          (set! (.-order this) 0))
+        (doseq [dep *reactive*]
+          (-connect dep this))))
     (if (some? error)
       (throw error)
       cache))
