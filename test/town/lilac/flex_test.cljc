@@ -468,6 +468,23 @@
       (B 2)
       (is (= 1 @*child-runs) "only the child from the new successful run"))))
 
+(deftest listener-error
+  (let [A (f/source 1)
+        B (f/signal (if (zero? @A) (throw (ex-info "boom" {})) (* 10 @A)))
+        C (f/signal (inc @A))
+        *calls (atom [])
+        *errors (atom [])
+        *c-calls (atom [])
+        _l (-> (f/listen B #(swap! *calls conj %))
+               (f/on-error #(swap! *errors conj (ex-message %))))
+        _fx (f/effect [] (swap! *c-calls conj @C))]
+    (A 0)
+    (is (= [] @*calls))
+    (is (= ["boom"] @*errors) "on-error is called")
+    (is (= [2 1] @*c-calls) "the rest of the graph still updates")
+    (A 2)
+    (is (= [20] @*calls) "recovers")))
+
 (deftest signal-error-cleared
   (testing "a disposed signal doesn't keep its last error"
     (let [A (f/source 1)

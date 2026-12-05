@@ -176,7 +176,11 @@
     {:order order :id id :dep dep :f f})
   Signal
   (-propagate [_]
-    (f @dep)
+    (try
+      (f @dep)
+      (catch #?(:clj Throwable :cljs js/Object) e
+        (doseq [on-error on-error-fns]
+          (on-error e))))
     (set! order (inc (-get-order dep)))
     nil)
   Ordered
