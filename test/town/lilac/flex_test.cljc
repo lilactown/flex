@@ -338,6 +338,11 @@
     (A 5)
     (is (= [1 2 3 6] @*calls))))
 
+(deftest signal-error-first-touch
+  (let [s (f/signal (throw (ex-info "boom" {})))]
+    (is (thrown-with-msg? #?(:clj ExceptionInfo :cljs js/Error) #"boom"
+          (binding [f/*reactive* #{}] @s)))))
+
 (deftest untrack
   (let [*calls (atom [])
         A (f/source 0)
