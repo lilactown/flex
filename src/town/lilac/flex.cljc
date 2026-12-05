@@ -285,6 +285,7 @@
       ;; track dependencies
       (binding [*reactive* #{}]
         ;; https://clojure.atlassian.net/browse/CLJ-2743
+        (set! (.-error this) nil)
         (try
           (set! (.-cache this) (f))
           (set! (.-dependencies this) *reactive*)
@@ -349,7 +350,8 @@
     (doseq [deps dependencies]
       (-disconnect deps this))
     (set! dependencies nil)
-    (set! cache sentinel))
+    (set! cache sentinel)
+    (set! error nil))
   (-add-on-dispose [_ f]
     (set! on-dispose-fns (conj on-dispose-fns f))))
 

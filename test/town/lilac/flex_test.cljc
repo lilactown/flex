@@ -408,6 +408,29 @@
     (is (thrown-with-msg? #?(:clj ExceptionInfo :cljs js/Error) #"boom"
           (binding [f/*reactive* #{}] @s)))))
 
+(deftest signal-error-cleared
+  (testing "a disposed signal doesn't keep its last error"
+    (let [A (f/source 1)
+          B (f/source 1)
+          C (f/signal (if (zero? @B)
+                        (throw (ex-info "divide by zero" {}))
+                        (/ @A @B)))
+          fx (f/effect [] @C)]
+      (B 0)
+      (f/dispose! fx)
+      (B 1)
+      (is (= 1 @C) "deref while disconnected")
+      (let [*calls (atom [])
+            _fx (f/effect [] (swap! *calls conj @C))]
+        (is (= [1] @*calls) "reconnected"))))
+  (testing "recomputing on touch replaces a previous error"
+    (let [*fail? (atom true)
+          S (f/signal (if @*fail? (throw (ex-info "boom" {})) :ok))]
+      (is (thrown? #?(:clj ExceptionInfo :cljs js/Error)
+                   (binding [f/*reactive* #{}] @S)))
+      (reset! *fail? false)
+      (is (= :ok (binding [f/*reactive* #{}] @S))))))
+
 (deftest untrack
   (let [*calls (atom [])
         A (f/source 0)
