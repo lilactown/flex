@@ -450,7 +450,23 @@
       (is (= [0 1] @*calls) "re-runs when B changes")
       (A 0)
       (B 2)
-      (is (= [0 1] @*calls) "stops tracking B after a successful run"))))
+      (is (= [0 1] @*calls) "stops tracking B after a successful run")))
+  (testing "child effects started by a failed run are disposed"
+    (let [A (f/source 0)
+          B (f/source 0)
+          *child-runs (atom 0)
+          _fx (f/effect []
+                        (let [a @A]
+                          (f/effect [] @B (swap! *child-runs inc))
+                          (when (= 1 a) (throw (ex-info "boom" {})))))]
+      (A 1)
+      (reset! *child-runs 0)
+      (B 1)
+      (is (= 1 @*child-runs) "only the child from the last successful run")
+      (A 2)
+      (reset! *child-runs 0)
+      (B 2)
+      (is (= 1 @*child-runs) "only the child from the new successful run"))))
 
 (deftest signal-error-cleared
   (testing "a disposed signal doesn't keep its last error"

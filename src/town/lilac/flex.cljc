@@ -258,6 +258,10 @@
           (set! (.-order this) (inc (apply max (map #(-get-order %) deps))))
           (set! (.-order this) 0))
         (when (some? err)
+          ;; roll back child effects started by the failed run, keeping
+          ;; those owned by the last successful run
+          (doseq [fx (set/difference *cleanup* cleanup)]
+            (-dispose fx))
           (doseq [on-error on-error-fns]
             (on-error err))))
       this)))
